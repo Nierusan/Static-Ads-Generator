@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Static Ads Generator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+</head>
+<body class="bg-zinc-50 text-zinc-950">
+  <main class="mx-auto flex min-h-screen max-w-7xl flex-col gap-5 px-4 py-5">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-tight">Static Ads Generator</h1>
+        <p id="health" class="mt-1 text-sm text-zinc-500">Checking services...</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <select id="clientSelect" class="h-10 rounded-md border border-zinc-300 bg-white px-3 text-sm"></select>
+        <button id="addClientBtn" class="inline-flex h-10 items-center gap-2 rounded-md bg-zinc-950 px-3 text-sm font-medium text-white">
+          <i data-lucide="plus" class="h-4 w-4"></i><span>Client</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+      <div class="space-y-4">
+        <section class="rounded-md border border-zinc-200 bg-white p-4">
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <h2 class="text-base font-semibold">Generate</h2>
+            <label class="inline-flex items-center gap-2 text-sm text-zinc-600">
+              <input id="useBrandKit" type="checkbox" checked class="rounded border-zinc-300">
+              Use brand kit
+            </label>
+          </div>
+          <textarea id="promptInput" class="h-28 w-full rounded-md border border-zinc-300 p-3 text-sm" placeholder="Describe the ad you want to generate."></textarea>
+          <div class="mt-3 grid gap-3 sm:grid-cols-3">
+            <input id="referenceImage" class="h-10 rounded-md border border-zinc-300 px-3 text-sm" placeholder="Reference image URL/path">
+            <input id="productImage" class="h-10 rounded-md border border-zinc-300 px-3 text-sm" placeholder="Product image URL/path">
+            <select id="aspectRatio" class="h-10 rounded-md border border-zinc-300 bg-white px-3 text-sm">
+              <option value="1:1">1:1 Square</option>
+              <option value="4:5">4:5 Portrait</option>
+              <option value="9:16">9:16 Story</option>
+              <option value="16:9">16:9 Wide</option>
+            </select>
+          </div>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button id="composeBtn" class="inline-flex h-10 items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium">
+              <i data-lucide="wand-sparkles" class="h-4 w-4"></i><span>Compose Prompt</span>
+            </button>
+            <button id="generateBtn" class="inline-flex h-10 items-center gap-2 rounded-md bg-orange-600 px-3 text-sm font-medium text-white">
+              <i data-lucide="image-plus" class="h-4 w-4"></i><span>Generate Ad</span>
+            </button>
+            <button id="conceptBtn" class="inline-flex h-10 items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium">
+              <i data-lucide="lightbulb" class="h-4 w-4"></i><span>Concepts</span>
+            </button>
+          </div>
+          <p id="promptMeta" class="mt-3 text-sm text-zinc-500"></p>
+        </section>
+
+        <section class="rounded-md border border-zinc-200 bg-white p-4">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="text-base font-semibold">History Board</h2>
+            <button id="refreshHistoryBtn" class="rounded-md border border-zinc-300 p-2" title="Refresh history">
+              <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+            </button>
+          </div>
+          <div id="historyGrid" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"></div>
+        </section>
+      </div>
+
+      <aside class="space-y-4">
+        <section class="rounded-md border border-zinc-200 bg-white p-4">
+          <div class="mb-3 flex gap-2">
+            <button data-brand-tab="kit" class="brand-tab rounded-md bg-zinc-950 px-3 py-2 text-sm text-white">Brand Kit</button>
+            <button data-brand-tab="assets" class="brand-tab rounded-md border border-zinc-300 px-3 py-2 text-sm">Brand Assets</button>
+          </div>
+          <div id="brandKitPanel" class="space-y-3">
+            <input id="brandName" class="h-10 w-full rounded-md border border-zinc-300 px-3 text-sm" placeholder="Brand name">
+            <textarea id="brandDescription" class="h-20 w-full rounded-md border border-zinc-300 p-3 text-sm" placeholder="Brand description"></textarea>
+            <input id="typography" class="h-10 w-full rounded-md border border-zinc-300 px-3 text-sm" placeholder="Typography notes">
+            <div class="grid grid-cols-3 gap-2">
+              <label class="text-xs text-zinc-500">Primary<input id="primaryColor" type="color" class="mt-1 h-10 w-full rounded-md"></label>
+              <label class="text-xs text-zinc-500">Secondary<input id="secondaryColor" type="color" class="mt-1 h-10 w-full rounded-md"></label>
+              <label class="text-xs text-zinc-500">Accent<input id="accentColor" type="color" class="mt-1 h-10 w-full rounded-md"></label>
+            </div>
+            <div id="brandPreview" class="rounded-md border border-zinc-200 p-3"></div>
+            <p id="autosaveStatus" class="text-xs text-zinc-500">Autosave ready.</p>
+          </div>
+          <div id="brandAssetsPanel" class="hidden space-y-3">
+            <div class="grid gap-2 sm:grid-cols-2">
+              <label class="rounded-md border border-dashed border-zinc-300 p-3 text-sm">
+                Light logo
+                <input id="lightLogo" type="file" accept="image/*" class="mt-2 w-full text-xs">
+              </label>
+              <label class="rounded-md border border-dashed border-zinc-300 p-3 text-sm">
+                Dark logo
+                <input id="darkLogo" type="file" accept="image/*" class="mt-2 w-full text-xs">
+              </label>
+            </div>
+            <div id="logoPreview" class="grid grid-cols-2 gap-2"></div>
+            <label class="rounded-md border border-dashed border-zinc-300 p-3 text-sm">
+              Upload assets
+              <input id="assetUpload" type="file" accept="image/*" multiple class="mt-2 w-full text-xs">
+            </label>
+            <div class="flex gap-2">
+              <input id="assetSearch" class="h-9 flex-1 rounded-md border border-zinc-300 px-3 text-sm" placeholder="Search assets">
+              <select id="assetFilter" class="h-9 rounded-md border border-zinc-300 bg-white px-2 text-sm">
+                <option value="">All</option><option>Product Image</option><option>Packaging</option><option>Lifestyle</option><option>Logo</option><option>Other</option>
+              </select>
+            </div>
+            <div id="assetList" class="grid gap-2"></div>
+          </div>
+        </section>
+
+        <section class="rounded-md border border-zinc-200 bg-white p-4">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="text-base font-semibold">Brand Intelligence</h2>
+            <button id="generateIntelBtn" class="rounded-md border border-zinc-300 px-3 py-2 text-sm">Generate</button>
+          </div>
+          <div id="intelList" class="space-y-2"></div>
+          <button id="addIntelBtn" class="mt-3 w-full rounded-md bg-zinc-950 px-3 py-2 text-sm font-medium text-white">Add Profile</button>
+        </section>
+
+        <section class="rounded-md border border-zinc-200 bg-white p-4">
+          <h2 class="text-base font-semibold">Template Library</h2>
+          <label class="mt-3 block rounded-md border border-dashed border-zinc-300 p-3 text-sm">
+            Upload template
+            <input id="templateUpload" type="file" accept="image/*" class="mt-2 w-full text-xs">
+          </label>
+          <div id="templateList" class="mt-3 grid gap-2"></div>
+        </section>
+      </aside>
+    </section>
+
+    <section class="rounded-md border border-zinc-200 bg-white p-4">
+      <h2 class="text-base font-semibold">Campaign Builder</h2>
+      <div class="mt-3 grid gap-3 md:grid-cols-6">
+        <input id="campaignReference" class="h-10 rounded-md border border-zinc-300 px-3 text-sm md:col-span-2" placeholder="Style reference">
+        <input id="campaignProduct" class="h-10 rounded-md border border-zinc-300 px-3 text-sm md:col-span-2" placeholder="Product image">
+        <input id="campaignGoal" class="h-10 rounded-md border border-zinc-300 px-3 text-sm" placeholder="Brief">
+        <input id="campaignVolume" type="number" min="1" max="20" value="3" class="h-10 rounded-md border border-zinc-300 px-3 text-sm">
+      </div>
+      <div class="mt-3 flex gap-2">
+        <button id="planCampaignBtn" class="rounded-md border border-zinc-300 px-3 py-2 text-sm">Plan</button>
+        <button id="generateCampaignBtn" class="rounded-md bg-orange-600 px-3 py-2 text-sm font-medium text-white">Generate Batch</button>
+      </div>
+      <div id="campaignPlan" class="mt-3 grid gap-2 md:grid-cols-3"></div>
+    </section>
+  </main>
+
+  <div id="modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+    <div class="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-md bg-white p-4 shadow-xl">
+      <div class="mb-3 flex items-center justify-between">
+        <h3 id="modalTitle" class="text-lg font-semibold"></h3>
+        <button id="closeModalBtn" class="rounded-md border border-zinc-300 p-2"><i data-lucide="x" class="h-4 w-4"></i></button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    const state = { clientId: null, clients: [], brandKit: null, campaignItems: [] };
+    const $ = (id) => document.getElementById(id);
+    const api = async (url, options = {}) => {
+      const sep = url.includes('?') ? '&' : '?';
+      const scoped = state.clientId && !url.includes('clientId=') ? `${url}${sep}clientId=${state.clientId}` : url;
+      const res = await fetch(scoped, { headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }, ...options });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed.');
+      return data;
+    };
+    const debounce = (fn, delay = 500) => {
+      let timer;
+      return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), delay); };
+    };
+
+    function cardImage(src, alt) {
+      return src ? `<img src="${src}" alt="${alt}" class="h-36 w-full rounded-md object-cover">` : `<div class="flex h-36 items-center justify-center rounded-md bg-zinc-100 text-sm text-zinc-400">No image</div>`;
+    }
+
+    async function loadHealth() {
+      const health = await api('/api/health');
+      $('health').textContent = `DB: ${health.dependencies.database} | FAL: ${health.dependencies.fal} | Gemini: ${health.dependencies.gemini}`;
+    }
+
+    async function loadClients() {
+      const data = await api('/api/clients');
+      state.clients = data.clients;
+      state.clientId = state.clientId || data.activeClientId;
+      $('clientSelect').innerHTML = data.clients.map((client) => `<option value="${client.id}" ${client.id === state.clientId ? 'selected' : ''}>${client.name}</option>`).join('');
+    }
+
+    async function loadBrandKit() {
+      const data = await api('/api/brand-kit');
+      state.brandKit = data.brandKit;
+      $('brandName').value = data.brandKit.brand_name || '';
+      $('brandDescription').value = data.brandKit.description || '';
+      $('typography').value = data.brandKit.typography || '';
+      $('primaryColor').value = data.brandKit.primary_color || '#111827';
+      $('secondaryColor').value = data.brandKit.secondary_color || '#f8fafc';
+      $('accentColor').value = data.brandKit.accent_color || '#f97316';
+      renderBrandPreview();
+      renderLogoPreview();
+    }
+
+    function renderBrandPreview() {
+      const kit = state.brandKit || {};
+      $('brandPreview').style.background = kit.secondary_color || '#f8fafc';
+      $('brandPreview').innerHTML = `<div class="flex items-center justify-between gap-3">
+        <div><div class="text-sm font-semibold" style="color:${kit.primary_color || '#111827'}">${kit.brand_name || 'Brand'}</div><div class="text-xs text-zinc-500">${kit.typography || 'Typography notes'}</div></div>
+        <span class="rounded-md px-2 py-1 text-xs font-medium text-white" style="background:${kit.accent_color || '#f97316'}">Ad ready</span>
+      </div>`;
+    }
+
+    function renderLogoPreview() {
+      const kit = state.brandKit || {};
+      $('logoPreview').innerHTML = ['logo_light_path', 'logo_dark_path'].map((key) => `<div class="rounded-md border border-zinc-200 p-2">${cardImage(kit[key], key.replaceAll('_', ' '))}</div>`).join('');
+    }
+
+    const autosaveBrand = debounce(async () => {
+      $('autosaveStatus').textContent = 'Saving...';
+      const data = await api('/api/brand-kit', {
+        method: 'PUT',
+        body: JSON.stringify({
+          brand_name: $('brandName').value,
+          description: $('brandDescription').value,
+          typography: $('typography').value,
+          primary_color: $('primaryColor').value,
+          secondary_color: $('secondaryColor').value,
+          accent_color: $('accentColor').value
+        })
+      });
+      state.brandKit = data.brandKit;
+      renderBrandPreview();
+      $('autosaveStatus').textContent = `Saved ${new Date().toLocaleTimeString()}`;
+    }, 600);
+
+    async function uploadFile(input, url, field, extra = {}) {
+      if (!input.files.length) return;
+      const form = new FormData();
+      form.append('clientId', state.clientId);
+      Object.entries(extra).forEach(([key, value]) => form.append(key, value));
+      [...input.files].forEach((file) => form.append(field, file));
+      const res = await fetch(`${url}?clientId=${state.clientId}`, { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Upload failed.');
+      input.value = '';
+      return data;
+    }
+
+    async function loadAssets() {
+      const q = encodeURIComponent($('assetSearch').value || '');
+      const category = encodeURIComponent($('assetFilter').value || '');
+      const data = await api(`/api/assets?q=${q}&category=${category}`);
+      $('assetList').innerHTML = data.assets.map((asset) => `<div class="grid grid-cols-[64px_1fr_auto] items-center gap-3 rounded-md border border-zinc-200 p-2">
+        <img src="${asset.path}" class="h-16 w-16 rounded object-cover" alt="${asset.original_name}">
+        <div class="min-w-0"><div class="truncate text-sm font-medium">${asset.original_name}</div><div class="text-xs text-zinc-500">${asset.category} | ${Math.round(asset.size / 1024)} KB</div></div>
+        <button data-delete-asset="${asset.id}" class="rounded-md border border-zinc-300 p-2"><i data-lucide="trash-2" class="h-4 w-4"></i></button>
+      </div>`).join('') || '<p class="text-sm text-zinc-500">No assets yet.</p>';
+      lucide.createIcons();
+    }
+
+    async function loadTemplates() {
+      const data = await api('/api/templates');
+      $('templateList').innerHTML = data.templates.map((template) => `<div class="rounded-md border border-zinc-200 p-2">
+        ${cardImage(template.image_path, template.title)}
+        <div class="mt-2 flex items-center justify-between gap-2"><div><div class="text-sm font-medium">${template.title}</div><div class="text-xs text-zinc-500">${template.category}</div></div><button data-template="${template.image_path}" class="rounded-md border border-zinc-300 px-2 py-1 text-xs">Use</button></div>
+      </div>`).join('') || '<p class="text-sm text-zinc-500">No templates yet.</p>';
+    }
+
+    async function loadHistory() {
+      const data = await api('/api/generations');
+      $('historyGrid').innerHTML = data.generations.map((gen) => {
+        const image = gen.images?.[0];
+        return `<article class="group rounded-md border border-zinc-200 bg-white p-3">
+          ${gen.status === 'failed' ? `<div class="flex h-36 items-center justify-center rounded-md bg-red-50 p-3 text-center text-sm text-red-700">${gen.error || 'Generation failed'}</div>` : cardImage(image?.url, 'Generated ad')}
+          <div class="mt-2 line-clamp-2 text-sm">${gen.prompt}</div>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button data-save-template="${gen.id}" data-image="${image?.url || ''}" class="rounded-md border border-zinc-300 px-2 py-1 text-xs">Save Template</button>
+            <button data-reverse="${image?.url || ''}" class="rounded-md border border-zinc-300 px-2 py-1 text-xs">Reverse</button>
+            <button data-variation="${gen.id}" class="rounded-md border border-zinc-300 px-2 py-1 text-xs">Variation</button>
+          </div>
+        </article>`;
+      }).join('') || '<p class="text-sm text-zinc-500">No generations yet.</p>';
+    }
+
+    async function loadIntel() {
+      const data = await api('/api/brand-intelligence');
+      $('intelList').innerHTML = data.profiles.map((profile) => `<div class="rounded-md border border-zinc-200 p-2">
+        <input data-intel-id="${profile.id}" data-intel-field="persona" value="${profile.persona}" class="mb-1 h-8 w-full rounded border border-zinc-200 px-2 text-sm">
+        <input data-intel-id="${profile.id}" data-intel-field="pain_point" value="${profile.pain_point}" class="mb-1 h-8 w-full rounded border border-zinc-200 px-2 text-sm" placeholder="Pain point">
+        <input data-intel-id="${profile.id}" data-intel-field="angle" value="${profile.angle}" class="mb-1 h-8 w-full rounded border border-zinc-200 px-2 text-sm" placeholder="Angle">
+        <input data-intel-id="${profile.id}" data-intel-field="visual_direction" value="${profile.visual_direction}" class="mb-1 h-8 w-full rounded border border-zinc-200 px-2 text-sm" placeholder="Visual direction">
+        <input data-intel-id="${profile.id}" data-intel-field="emotion" value="${profile.emotion}" class="mb-1 h-8 w-full rounded border border-zinc-200 px-2 text-sm" placeholder="Emotion">
+        <input data-intel-id="${profile.id}" data-intel-field="copy_hook" value="${profile.copy_hook}" class="h-8 w-full rounded border border-zinc-200 px-2 text-sm" placeholder="Copy hook">
+        <div class="mt-2 flex items-center justify-between"><span class="rounded bg-zinc-100 px-2 py-1 text-xs">${profile.source}</span><button data-delete-intel="${profile.id}" class="text-xs text-red-600">Delete</button></div>
+      </div>`).join('') || '<p class="text-sm text-zinc-500">No profiles yet.</p>';
+    }
+
+    function showModal(title, html) {
+      $('modalTitle').textContent = title;
+      $('modalBody').innerHTML = html;
+      $('modal').classList.remove('hidden');
+      $('modal').classList.add('flex');
+      lucide.createIcons();
+    }
+
+    async function refreshAll() {
+      await loadClients();
+      await Promise.all([loadHealth(), loadBrandKit(), loadAssets(), loadTemplates(), loadHistory(), loadIntel()]);
+      lucide.createIcons();
+    }
+
+    document.addEventListener('click', async (event) => {
+      const target = event.target.closest('button');
+      if (!target) return;
+      try {
+        if (target.id === 'addClientBtn') {
+          const name = prompt('Client name');
+          if (name) { const data = await api('/api/clients', { method: 'POST', body: JSON.stringify({ name }) }); state.clientId = data.client.id; await refreshAll(); }
+        }
+        if (target.id === 'composeBtn') {
+          const data = await api('/api/prompt/compose', { method: 'POST', body: JSON.stringify({ reference: $('referenceImage').value, product: $('productImage').value, goal: $('promptInput').value }) });
+          $('promptInput').value = data.prompt;
+          $('promptMeta').textContent = `${data.fallback ? 'Local fallback' : 'AI composed'} | ${data.model} | ${data.rationale}`;
+        }
+        if (target.id === 'generateBtn') {
+          $('promptMeta').textContent = 'Generating...';
+          await api('/api/generate', { method: 'POST', body: JSON.stringify({ prompt: $('promptInput').value, reference_image: $('referenceImage').value, product_image: $('productImage').value, aspect_ratio: $('aspectRatio').value, use_brand_kit: $('useBrandKit').checked }) });
+          $('promptMeta').textContent = 'Generation saved to history.';
+          await loadHistory();
+        }
+        if (target.id === 'conceptBtn') {
+          const data = await api('/api/prompt/concepts', { method: 'POST', body: JSON.stringify({ goal: $('promptInput').value }) });
+          showModal('Concept Directions', data.concepts.map((c) => `<div class="mb-2 rounded-md border border-zinc-200 p-3"><div class="font-medium">${c.concept_type}</div><div class="text-sm text-zinc-600">${c.angle}</div><button data-apply-prompt="${c.prompt_template}" class="mt-2 rounded-md bg-zinc-950 px-2 py-1 text-xs text-white">Apply</button></div>`).join(''));
+        }
+        if (target.id === 'refreshHistoryBtn') await loadHistory();
+        if (target.id === 'generateIntelBtn') { await api('/api/brand-intelligence/generate', { method: 'POST', body: JSON.stringify({}) }); await loadIntel(); }
+        if (target.id === 'addIntelBtn') { await api('/api/brand-intelligence', { method: 'POST', body: JSON.stringify({ persona: 'New audience profile', source: 'manual' }) }); await loadIntel(); }
+        if (target.id === 'planCampaignBtn') {
+          const data = await api('/api/campaign/plan', { method: 'POST', body: JSON.stringify({ goal: $('campaignGoal').value, volume: $('campaignVolume').value }) });
+          state.campaignItems = data.plan.items;
+          $('campaignPlan').innerHTML = data.plan.items.map((item) => `<div class="rounded-md border border-zinc-200 p-3"><div class="text-sm font-medium">${item.persona}</div><div class="text-xs text-zinc-500">${item.angle}</div><span class="mt-2 inline-block rounded bg-zinc-100 px-2 py-1 text-xs">${item.status}</span></div>`).join('');
+        }
+        if (target.id === 'generateCampaignBtn') {
+          const data = await api('/api/campaign/generate', { method: 'POST', body: JSON.stringify({ items: state.campaignItems, reference: $('campaignReference').value, product: $('campaignProduct').value }) });
+          $('campaignPlan').innerHTML = data.results.map((item) => `<div class="rounded-md border border-zinc-200 p-3 text-sm">${item.itemId}: ${item.status}</div>`).join('');
+          await loadHistory();
+        }
+        if (target.dataset.applyPrompt) { $('promptInput').value = target.dataset.applyPrompt; $('modal').classList.add('hidden'); }
+        if (target.dataset.template) $('referenceImage').value = target.dataset.template;
+        if (target.dataset.deleteAsset) { await api(`/api/assets/${target.dataset.deleteAsset}`, { method: 'DELETE' }); await loadAssets(); }
+        if (target.dataset.deleteIntel) { await api(`/api/brand-intelligence/${target.dataset.deleteIntel}`, { method: 'DELETE' }); await loadIntel(); }
+        if (target.dataset.saveTemplate) { await api('/api/templates/from-generation', { method: 'POST', body: JSON.stringify({ generationId: target.dataset.saveTemplate, imageUrl: target.dataset.image }) }); await loadTemplates(); }
+        if (target.dataset.reverse) {
+          const data = await api('/api/prompt/reverse', { method: 'POST', body: JSON.stringify({ image: target.dataset.reverse }) });
+          showModal('Reverse Engineer', `<div class="grid gap-3 md:grid-cols-[220px_1fr]">${cardImage(data.source, 'Source')}<div><p class="text-sm">${data.style_prompt}</p><p class="mt-2 text-sm font-medium">${data.copy_skeleton}</p>${data.variants.map((v) => `<button data-apply-prompt="${v}" class="mt-2 block w-full rounded-md border border-zinc-300 px-2 py-1 text-left text-xs">${v}</button>`).join('')}</div></div>`);
+        }
+        if (target.dataset.variation) {
+          const instruction = prompt('Variation instruction');
+          if (instruction) { await api('/api/generate/edit', { method: 'POST', body: JSON.stringify({ parentGenerationId: target.dataset.variation, instruction }) }); await loadHistory(); }
+        }
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+
+    document.addEventListener('input', async (event) => {
+      if (['brandName', 'brandDescription', 'typography', 'primaryColor', 'secondaryColor', 'accentColor'].includes(event.target.id)) autosaveBrand();
+      if (event.target.dataset.intelId) {
+        await api(`/api/brand-intelligence/${event.target.dataset.intelId}`, { method: 'PATCH', body: JSON.stringify({ [event.target.dataset.intelField]: event.target.value }) });
+      }
+      if (event.target.id === 'assetSearch') loadAssets();
+    });
+
+    document.addEventListener('change', async (event) => {
+      try {
+        if (event.target.id === 'clientSelect') { state.clientId = event.target.value; await refreshAll(); }
+        if (event.target.id === 'assetFilter') await loadAssets();
+        if (event.target.id === 'lightLogo') { await uploadFile(event.target, '/api/brand-kit/logo', 'logos', { variant: 'light' }); await loadBrandKit(); }
+        if (event.target.id === 'darkLogo') { await uploadFile(event.target, '/api/brand-kit/logo', 'logos', { variant: 'dark' }); await loadBrandKit(); }
+        if (event.target.id === 'assetUpload') {
+          const data = await uploadFile(event.target, '/api/assets', 'assets');
+          showModal('Categorize Uploads', data.assets.map((asset) => `<div class="mb-2 grid grid-cols-[64px_1fr] gap-3 rounded-md border border-zinc-200 p-2"><img src="${asset.path}" class="h-16 w-16 rounded object-cover"><div><div class="text-sm">${asset.original_name}</div><select data-asset-category="${asset.id}" class="mt-2 h-9 rounded-md border border-zinc-300 bg-white px-2 text-sm"><option>Product Image</option><option>Packaging</option><option>Lifestyle</option><option>Logo</option><option>Other</option></select></div></div>`).join(''));
+          await loadAssets();
+        }
+        if (event.target.id === 'templateUpload') { await uploadFile(event.target, '/api/templates', 'templates'); await loadTemplates(); }
+        if (event.target.dataset.assetCategory) {
+          await api(`/api/assets/${event.target.dataset.assetCategory}`, { method: 'PATCH', body: JSON.stringify({ category: event.target.value }) });
+          await loadAssets();
+        }
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+
+    document.querySelectorAll('.brand-tab').forEach((button) => {
+      button.addEventListener('click', () => {
+        const showKit = button.dataset.brandTab === 'kit';
+        $('brandKitPanel').classList.toggle('hidden', !showKit);
+        $('brandAssetsPanel').classList.toggle('hidden', showKit);
+        document.querySelectorAll('.brand-tab').forEach((tab) => {
+          tab.className = 'brand-tab rounded-md border border-zinc-300 px-3 py-2 text-sm';
+        });
+        button.className = 'brand-tab rounded-md bg-zinc-950 px-3 py-2 text-sm text-white';
+      });
+    });
+    $('closeModalBtn').addEventListener('click', () => $('modal').classList.add('hidden'));
+    refreshAll().catch((error) => alert(error.message));
+  </script>
+</body>
+</html>
