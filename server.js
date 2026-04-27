@@ -3,10 +3,14 @@ require('dotenv').config();
 const path = require('node:path');
 const fs = require('node:fs');
 const express = require('express');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const { Pool } = require('pg');
 const { initDatabase } = require('./database/init');
 const { MemoryStore, PgStore } = require('./lib/store');
-const { PUBLIC_DIR, makeUploader, publicPathFor, removeFileIfSafe, ensureUploadRoot } = require('./lib/files');
+const { basicAuth } = require('./lib/auth');
+const { PUBLIC_DIR, makeUploader, ensureUploadRoot } = require('./lib/files');
+const { createFileStorage } = require('./lib/storage');
 const { composePrompt, brandConstraintText } = require('./lib/prompts');
 const { generateContent } = require('./lib/gemini');
 const { generateStaticAd } = require('./lib/fal');
@@ -49,15 +53,39 @@ function normalizeGenerationImages(images) {
 function createApp({ store, env = process.env } = {}) {
   const app = express();
   const activeStore = store || new MemoryStore();
+  const fileStorage = createFileStorage(env, activeStore);
   ensureUploadRoot();
 
   app.locals.store = activeStore;
   app.locals.env = env;
+  app.locals.fileStorage = fileStorage;
 
+  app.set('trust proxy', 1);
+  app.use(helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false
+  }));
+  app.use(basicAuth(env));
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use('/public', express.static(PUBLIC_DIR));
   app.use('/uploads', express.static(path.join(PUBLIC_DIR, 'uploads')));
+
+  const expensiveLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: Number(env.EXPENSIVE_ROUTE_LIMIT || 30),
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many expensive requests. Please wait and try again.' }
+  });
+
+  const uploadLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: Number(env.UPLOAD_ROUTE_LIMIT || 80),
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many uploads. Please wait and try again.' }
+  });
 
   app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'views', 'index.html'));
@@ -70,11 +98,22 @@ function createApp({ store, env = process.env } = {}) {
       timestamp: new Date().toISOString(),
       dependencies: {
         database: activeStore.kind,
+        storage: fileStorage.kind,
         fal: env.FAL_KEY ? 'configured' : 'missing',
         gemini: env.GEMINI_API_KEY ? 'configured' : 'missing'
       }
     });
   });
+
+  app.get(/^\/api\/files\/(.+)$/, asyncHandler(async (req, res) => {
+    if (!fileStorage.download) return res.status(404).json({ error: 'File not found.' });
+    const key = decodeURIComponent(req.params[0]);
+    const file = await fileStorage.download(key);
+    const buffer = Buffer.isBuffer(file) ? file : file.buffer;
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.type(file.fileType || path.extname(key) || 'application/octet-stream');
+    res.send(buffer);
+  }));
 
   app.get('/api/clients', asyncHandler(async (req, res) => {
     const clients = await activeStore.listClients();
@@ -125,7 +164,7 @@ function createApp({ store, env = process.env } = {}) {
     res.json({ client, brandKit });
   }));
 
-  app.post('/api/brand-kit/logo', (req, res, next) => {
+  app.post('/api/brand-kit/logo', uploadLimiter, (req, res, next) => {
     makeUploader('logos', 2)(req, res, (error) => {
       if (error) return next(error);
       next();
@@ -135,10 +174,11 @@ function createApp({ store, env = process.env } = {}) {
     const variant = req.body.variant === 'dark' ? 'dark' : 'light';
     const file = req.files?.[0];
     if (!file) return res.status(400).json({ error: 'Upload a logo file.' });
-    const publicPath = publicPathFor(file.path);
+    const stored = await fileStorage.persistUploadedFile(file, client.id);
+    const publicPath = stored.path;
     const update = variant === 'dark' ? { logo_dark_path: publicPath } : { logo_light_path: publicPath };
     const brandKit = await activeStore.upsertBrandKit(client.id, update);
-    res.json({ client, brandKit, path: publicPath, variant });
+    res.json({ client, brandKit, path: publicPath, variant, storage: stored.storage_driver });
   }));
 
   app.get('/api/assets', asyncHandler(async (req, res) => {
@@ -147,7 +187,7 @@ function createApp({ store, env = process.env } = {}) {
     res.json({ client, assets });
   }));
 
-  app.post('/api/assets', (req, res, next) => {
+  app.post('/api/assets', uploadLimiter, (req, res, next) => {
     makeUploader('assets', 20)(req, res, (error) => {
       if (error) return next(error);
       next();
@@ -157,13 +197,15 @@ function createApp({ store, env = process.env } = {}) {
     const category = req.body.category || 'Other';
     const assets = [];
     for (const file of req.files || []) {
+      const stored = await fileStorage.persistUploadedFile(file, client.id);
       assets.push(await activeStore.createAsset(client.id, {
         filename: file.filename,
         original_name: file.originalname,
         file_type: file.mimetype,
         size: file.size,
         category,
-        path: publicPathFor(file.path)
+        path: stored.path,
+        metadata: { storage_driver: stored.storage_driver, storage_key: stored.storage_key }
       }));
     }
     res.status(201).json({ client, assets, needsCategorization: assets.length > 0 });
@@ -183,7 +225,7 @@ function createApp({ store, env = process.env } = {}) {
     const client = await resolveClient(req, activeStore);
     const asset = await activeStore.deleteAsset(client.id, req.params.id);
     if (!asset) return res.status(404).json({ error: 'Asset not found.' });
-    removeFileIfSafe(asset.path);
+    await fileStorage.deletePublicPath(asset.path);
     res.json({ ok: true, asset });
   }));
 
@@ -193,7 +235,7 @@ function createApp({ store, env = process.env } = {}) {
     res.json({ client, templates });
   }));
 
-  app.post('/api/templates', (req, res, next) => {
+  app.post('/api/templates', uploadLimiter, (req, res, next) => {
     makeUploader('templates', 1)(req, res, (error) => {
       if (error) return next(error);
       next();
@@ -201,14 +243,15 @@ function createApp({ store, env = process.env } = {}) {
   }, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const file = req.files?.[0];
+    const stored = file ? await fileStorage.persistUploadedFile(file, client.id) : null;
     const template = await activeStore.createTemplate(client.id, {
       title: cleanName(req.body.title || file?.originalname, 'Untitled template'),
       category: req.body.category || 'Uncategorized',
       tags: req.body.tags,
       favorite: req.body.favorite === 'true' || req.body.favorite === true,
       source_type: req.body.source_type || 'upload',
-      image_path: file ? publicPathFor(file.path) : req.body.image_path,
-      metadata: { original_name: file?.originalname || null }
+      image_path: stored ? stored.path : req.body.image_path,
+      metadata: { original_name: file?.originalname || null, storage_driver: stored?.storage_driver, storage_key: stored?.storage_key }
     });
     res.status(201).json({ client, template });
   }));
@@ -252,7 +295,7 @@ function createApp({ store, env = process.env } = {}) {
     res.json({ client, generations });
   }));
 
-  app.post('/api/generate', asyncHandler(async (req, res) => {
+  app.post('/api/generate', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const brandKit = await activeStore.getBrandKit(client.id);
     const prompt = cleanName(req.body.prompt, '');
@@ -294,7 +337,7 @@ function createApp({ store, env = process.env } = {}) {
     res.status(payload.error ? 502 : 201).json({ client, generation, error: payload.error || null });
   }));
 
-  app.post('/api/generate/edit', asyncHandler(async (req, res) => {
+  app.post('/api/generate/edit', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const parent = await activeStore.getGeneration(client.id, req.body.parentGenerationId);
     if (!parent) return res.status(404).json({ error: 'Parent generation not found.' });
@@ -329,7 +372,7 @@ function createApp({ store, env = process.env } = {}) {
     res.json({ client, profiles });
   }));
 
-  app.post('/api/brand-intelligence/generate', asyncHandler(async (req, res) => {
+  app.post('/api/brand-intelligence/generate', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const brandKit = await activeStore.getBrandKit(client.id);
     let profiles = [];
@@ -375,7 +418,7 @@ Research: ${req.body.research || ''}`
     res.json({ ok: true });
   }));
 
-  app.post('/api/prompt/compose', asyncHandler(async (req, res) => {
+  app.post('/api/prompt/compose', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const [brandKit, intelligence] = await Promise.all([
       activeStore.getBrandKit(client.id),
@@ -392,7 +435,7 @@ Research: ${req.body.research || ''}`
     res.json({ client, ...result });
   }));
 
-  app.post('/api/prompt/reverse', asyncHandler(async (req, res) => {
+  app.post('/api/prompt/reverse', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const image = req.body.image || req.body.imageUrl;
     if (!image) return res.status(400).json({ error: 'Image URL or path is required.' });
@@ -410,7 +453,7 @@ Research: ${req.body.research || ''}`
     });
   }));
 
-  app.post('/api/prompt/concepts', asyncHandler(async (req, res) => {
+  app.post('/api/prompt/concepts', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const goal = req.body.goal || 'campaign performance';
     res.json({
@@ -423,7 +466,7 @@ Research: ${req.body.research || ''}`
     });
   }));
 
-  app.post('/api/campaign/plan', asyncHandler(async (req, res) => {
+  app.post('/api/campaign/plan', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const profiles = req.body.profiles?.length ? req.body.profiles : await activeStore.listBrandIntelligence(client.id);
     const volume = Math.max(1, Math.min(Number(req.body.volume || 3), 20));
@@ -442,7 +485,7 @@ Research: ${req.body.research || ''}`
     res.json({ client, plan: { items, volume } });
   }));
 
-  app.post('/api/campaign/generate', asyncHandler(async (req, res) => {
+  app.post('/api/campaign/generate', expensiveLimiter, asyncHandler(async (req, res) => {
     const client = await resolveClient(req, activeStore);
     const items = req.body.items || [];
     const results = [];
@@ -493,14 +536,33 @@ async function createStoreFromEnv(env = process.env) {
   return new PgStore(pool);
 }
 
+function validateProductionEnv(env = process.env) {
+  const required = ['DATABASE_URL', 'APP_PASSWORD'];
+  const missing = required.filter((key) => !env[key]);
+  if (env.NODE_ENV === 'production' && missing.length) {
+    throw new Error(`Missing required production environment variables: ${missing.join(', ')}`);
+  }
+  const warnings = [];
+  if (!env.FAL_KEY) warnings.push('FAL_KEY missing; image generation will fail until configured.');
+  if (!env.GEMINI_API_KEY) warnings.push('GEMINI_API_KEY missing; AI prompt tools will use local fallbacks.');
+  if (env.NODE_ENV === 'production' && !['postgres', 'replit'].includes(env.STORAGE_DRIVER)) {
+    warnings.push('STORAGE_DRIVER is not postgres or replit; uploaded files may not be durable on hosted deployments.');
+  }
+  return warnings;
+}
+
 async function start() {
   const port = Number(process.env.PORT || 3000);
+  const warnings = validateProductionEnv(process.env);
   console.log('[startup] Static Ads Generator starting.');
   console.log(`[startup] NODE_ENV=${process.env.NODE_ENV || 'development'}`);
   console.log(`[startup] PORT=${port}`);
   console.log(`[startup] DATABASE_URL=${process.env.DATABASE_URL ? 'configured' : 'missing'}`);
+  console.log(`[startup] STORAGE_DRIVER=${process.env.STORAGE_DRIVER || 'local'}`);
+  console.log(`[startup] APP_PASSWORD=${process.env.APP_PASSWORD ? 'configured' : 'missing'}`);
   console.log(`[startup] FAL_KEY=${process.env.FAL_KEY ? 'configured' : 'missing'}`);
   console.log(`[startup] GEMINI_API_KEY=${process.env.GEMINI_API_KEY ? 'configured' : 'missing'}`);
+  warnings.forEach((warning) => console.warn(`[startup] ${warning}`));
   fs.mkdirSync(path.join(PUBLIC_DIR, 'uploads'), { recursive: true });
   const store = await createStoreFromEnv(process.env);
   const app = createApp({ store, env: process.env });
@@ -516,4 +578,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createApp, createStoreFromEnv, start };
+module.exports = { createApp, createStoreFromEnv, start, validateProductionEnv };

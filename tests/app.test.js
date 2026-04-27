@@ -4,7 +4,7 @@ const { Readable, Writable } = require('node:stream');
 const { createApp } = require('../server');
 const { MemoryStore } = require('../lib/store');
 
-function inject(app, method, url, body) {
+function inject(app, method, url, body, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? null : JSON.stringify(body);
     const req = new Readable({ read() {} });
@@ -12,7 +12,8 @@ function inject(app, method, url, body) {
     req.method = method;
     req.headers = {
       host: 'static-ads-generator.test',
-      ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {})
+      ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}),
+      ...extraHeaders
     };
     req.connection = {};
     if (payload) req.push(payload);
@@ -45,8 +46,8 @@ function inject(app, method, url, body) {
   });
 }
 
-async function expectJson(app, method, url, status, body) {
-  const res = await inject(app, method, url, body);
+async function expectJson(app, method, url, status, body, headers) {
+  const res = await inject(app, method, url, body, headers);
   assert.equal(res.status, status, `${method} ${url} expected ${status}, got ${res.status}`);
   return res;
 }
@@ -142,4 +143,27 @@ test('asset and generation lists do not leak across clients', async () => {
 
   assert.equal(betaAssets.body.assets.length, 0);
   assert.equal(betaHistory.body.generations.length, 0);
+});
+
+test('basic auth protects app routes when configured but leaves health public', async () => {
+  const store = new MemoryStore();
+  const app = createApp({
+    store,
+    env: {
+      NODE_ENV: 'test',
+      APP_USERNAME: 'admin',
+      APP_PASSWORD: 'secret'
+    }
+  });
+
+  await expectJson(app, 'GET', '/api/health', 200);
+  const blocked = await inject(app, 'GET', '/api/clients');
+  assert.equal(blocked.status, 401);
+
+  const authed = await inject(app, 'GET', '/api/clients', undefined, {
+    authorization: `Basic ${Buffer.from('admin:secret').toString('base64')}`
+  });
+
+  assert.equal(authed.status, 200);
+  assert.ok(authed.body.clients.length >= 1);
 });

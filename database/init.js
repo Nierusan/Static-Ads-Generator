@@ -93,6 +93,13 @@ const TABLES = [
     source_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS uploaded_files (
+    key TEXT PRIMARY KEY,
+    file_type TEXT NOT NULL,
+    size BIGINT NOT NULL DEFAULT 0,
+    bytes BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`
 ];
 
